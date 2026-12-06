@@ -70,7 +70,19 @@ Mappings match repository-relative paths and discovered tests. Glob patterns use
 
 For projects used with both 1.1 and 1.2, put the `[[mappings]]` tables in a root `.regression-guard-mappings.toml`. This file accepts only mappings. Keep the shared settings `fallback`, `max_tests`, and `python_runner` in the main policy. Regression Guard 1.1 reads the main policy and ignores the separate file. Regression Guard 1.2 uses both files and rejects mappings declared in both places.
 
-Environment keys are exact repository-relative project directories. For Python, an explicit repository-relative venv takes precedence, followed by the project's existing .venv or venv and then the Python running Regression Guard. An unavailable configured environment is reported without substituting another interpreter. Profiles of kind wsl or docker can be declared and are reported as environment_unavailable in 1.2.0. This release does not launch those transports.
+Environment keys are exact repository-relative project directories. For Python, an explicit repository-relative venv takes precedence, followed by the project's existing .venv or venv and then the Python running Regression Guard. An unavailable configured environment is reported without substituting another interpreter. Profiles of kind wsl are reported as environment_unavailable. A docker profile runs pytest/unittest files in a container, but a repository can only name the profile: its definition lives in the user's file (`REGRESSION_GUARD_PROFILES`, default `~/.regression-guard/profiles.toml`), so repository content never chooses what is launched:
+
+```toml
+[docker.worker-ci]
+image = "worker-tests:1.4"                 # must exist locally; never pulled
+docker = ["docker"]                        # e.g. ["wsl", "-u", "root", "--exec", "docker"]
+python = "python3"
+pythonpath = ["/deps"]                     # appended after /src
+mounts = ["/opt/deps:/deps:ro"]            # read-only mounts only
+tmpfs = ["/var/lib/worker"]                # empty, ephemeral writable paths the code expects
+```
+
+Each test file gets a new container: `--rm`, `--pull=never`, no network, read-only root, all capabilities dropped, no new privileges, tmpfs `/tmp`, the project mounted read-only at `/src` with `PYTHONPATH=/src` first, and a `timeout -s KILL` at the remaining budget (including fractions of a second). Images must provide `timeout` with `-s` support, the configured Python, and the test dependencies. An undefined or invalid profile, or a missing image during inspection, is environment_unavailable; it never falls back to the host interpreter. Docker launch errors are infrastructure errors, never passing test results. User profiles are trusted host configuration: keep them outside analyzed repositories, and authorize only safe images, CLI prefixes and mounts; a read-only socket mount still permits calls to the service behind that socket. Writable tmpfs paths are ephemeral. WSL transport is supported through an explicit Docker CLI prefix; a standalone `kind="wsl"` environment remains unavailable.
 
 ## Script allowlist
 
