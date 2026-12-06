@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ..containers import docker_profile
 from ..git_analyzer import Change
 from ..process import Budget
 from ..project import matches
@@ -68,6 +69,16 @@ def configure_environment(context: Context, plan: Plan) -> None:
     profile = context.settings.get("environments", {}).get(plan.directory)
     if profile:
         plan.environment.update(profile)
+    if plan.environment["kind"] == "docker" and plan.runner in ("pytest", "unittest"):
+        resolved, problem = docker_profile(plan.environment.get("profile", ""))
+        if resolved:
+            plan.environment["image"] = resolved["image"]
+            plan.metadata["docker"] = resolved
+            return
+        plan.available = False
+        plan.unavailable_reason = "environment_unavailable"
+        plan.limitations.append(problem)
+        return
     if plan.environment["kind"] != "host":
         plan.available = False
         plan.unavailable_reason = "environment_unavailable"

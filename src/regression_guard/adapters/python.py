@@ -13,7 +13,9 @@ import tomllib
 from pathlib import Path
 
 from .base import Context, Plan, apply_fallback, apply_mappings, configure_environment
+from ..containers import inspect_command, run_command
 from ..execution import execute_files
+from ..process import invoke
 from ..git_analyzer import Change
 from ..impact_analyzer import analyze, import_index
 from ..project import owner
@@ -111,6 +113,18 @@ def python_environment(context: Context, plan: Plan) -> None:
     configure_environment(context, plan)
     if not plan.available:
         return
+    if plan.environment["kind"] == "docker":
+        profile = plan.metadata["docker"]
+        found = invoke(inspect_command(profile), context.repo, context.budget)
+        if found.code == 0:
+            plan.environment.update(source="docker", interpreter=profile["python"],
+                                    image_id=found.output.strip()[:80])
+            return
+        plan.limitations.append(f"docker image {profile['image']} is not available locally "
+                                f"({(found.error or found.output).strip()[:200]}).")
+        plan.available = False
+        plan.unavailable_reason = "environment_unavailable"
+        return
     explicit = plan.environment.get("venv")
     project = context.repo / plan.directory
     candidates = [context.repo / explicit] if explicit else [project / ".venv", project / "venv"]
@@ -206,13 +220,18 @@ class PythonAdapter:
     def run(self, context: Context, plan: Plan):
         executable = plan.environment["interpreter"]
         directory = Path(plan.directory)
-        if self.name == "pytest":
-            return execute_files(context, plan, lambda test: [
-                executable, "-m", "pytest", "-p", "no:cacheprovider", "-q",
-                "./" + Path(test).relative_to(directory).as_posix()])
-        return execute_files(context, plan, lambda test: [
-            executable, "-m", "unittest", "discover", "-s",
-            str(Path(test).relative_to(directory).parent), "-p", Path(test).name, "-v"])
+
+        def arguments(test):
+            local = Path(test).relative_to(directory)
+            if self.name == "pytest":
+                return ["-m", "pytest", "-p", "no:cacheprovider", "-q", "./" + local.as_posix()]
+            return ["-m", "unittest", "discover", "-s", local.parent.as_posix(), "-p", local.name, "-v"]
+
+        if plan.environment["kind"] == "docker":
+            profile, project = plan.metadata["docker"], context.repo / directory
+            return execute_files(context, plan, lambda test: run_command(
+                profile, project, context.budget.remaining, arguments(test)))
+        return execute_files(context, plan, lambda test: [executable, *arguments(test)])
 
 
 class PytestAdapter(PythonAdapter):
