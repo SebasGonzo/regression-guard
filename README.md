@@ -82,7 +82,7 @@ mounts = ["/opt/deps:/deps:ro"]            # read-only mounts only
 tmpfs = ["/var/lib/worker"]                # empty, ephemeral writable paths the code expects
 ```
 
-Each test file gets a new container: `--rm`, no network, read-only root, all capabilities dropped, no new privileges, tmpfs `/tmp`, the project mounted read-only at `/src` with `PYTHONPATH=/src` first, and a `timeout` at the remaining budget. An undefined or invalid profile, or a missing image, is environment_unavailable; it never falls back to the host interpreter.
+Each test file gets a new container: `--rm`, `--pull=never`, no network, read-only root, all capabilities dropped, no new privileges, tmpfs `/tmp`, the project mounted read-only at `/src` with `PYTHONPATH=/src` first, and a `timeout -s KILL` at the remaining budget (including fractions of a second). Images must provide `timeout` with `-s` support, the configured Python, and the test dependencies. An undefined or invalid profile, or a missing image during inspection, is environment_unavailable; it never falls back to the host interpreter. Docker launch errors are infrastructure errors, never passing test results. User profiles are trusted host configuration: keep them outside analyzed repositories, and authorize only safe images, CLI prefixes and mounts; a read-only socket mount still permits calls to the service behind that socket. Writable tmpfs paths are ephemeral. WSL transport is supported through an explicit Docker CLI prefix; a standalone `kind="wsl"` environment remains unavailable.
 
 ## Script allowlist
 

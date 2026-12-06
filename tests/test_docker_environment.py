@@ -62,7 +62,7 @@ class DockerEnvironmentTests(unittest.TestCase):
         mounts = [run[i + 1] for i, item in enumerate(run) if item == "-v"]
         self.assertTrue(all(m.endswith(":ro") for m in mounts) and len(mounts) == 2)
         self.assertEqual(run[run.index("--entrypoint") + 1:][:2], ["timeout", "example/python:1"])
-        tail = run[run.index("example/python:1") + 2:]
+        tail = run[run.index("example/python:1") + 4:]
         self.assertEqual(tail, ["python3", "-m", "pytest", "-p", "no:cacheprovider", "-q",
                                 "./test_probe.py"])
 
@@ -85,8 +85,40 @@ class DockerEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)                    # only the inspection, no runner
         self.assertEqual(report["executed"], [])
 
+    def test_runs_never_pull_and_force_kill_at_the_remaining_deadline(self):
+        command = run_command({"image": "example/python:1", "docker": ["docker"],
+                               "python": "python3", "pythonpath": [], "mounts": []},
+                              self.repo.path, 0.25, ["-m", "pytest"])
+        self.assertIn("--pull=never", command)
+        self.assertEqual(command[-6:], ["-s", "KILL", "0.250", "python3", "-m", "pytest"])
+
+    def test_repository_cannot_supply_docker_arguments_or_its_own_profile(self):
+        for key, value in (("docker", '["docker", "--privileged"]'),
+                           ("image", '"other/image"'), ("mounts", '["/:/host:rw"]')):
+            with self.subTest(key=key):
+                self.repo.write(".regression-guard.toml",
+                    '[environments."."]\nkind="docker"\nprofile="ci"\n' + key + '=' + value + '\n')
+                with self.assertRaises(ValueError):
+                    self.check(lambda c: self.fail("launched"))
+        self.repo.write(".regression-guard.toml", '[environments."."]\nkind="docker"\nprofile="ci"\n')
+        self.repo.write("profiles.toml", PROFILE)
+        self.file.write_text("", encoding="utf-8")
+        report, calls = self.check(lambda c: self.fail("launched repository profile"))
+        self.assertIn("environment_unavailable", report["reasons"])
+        self.assertEqual(calls, [])
+
+    def test_unittest_uses_the_container_without_a_host_fallback(self):
+        self.repo.write("test_probe.py", "import unittest\nclass Probe(unittest.TestCase):\n"
+                        " def test_ready(self): self.assertTrue(True)\n")
+        report, calls = self.check(lambda c: ProcessResult(0, "sha256:abc\n" if "inspect" in c
+                                                          else "Ran 1 test in 0.01s\n\nOK\n"))
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["runners"][0]["runner"], "unittest")
+        self.assertEqual(calls[-1][-8:], ["-m", "unittest", "discover", "-s", ".", "-p",
+                                          "test_probe.py", "-v"])
+
     def test_undefined_or_unsafe_profiles_are_unavailable_without_launching(self):
-        for text in ("", PROFILE.replace(":ro", ":rw"), PROFILE.replace('image = "example/python:1"',
+        for text in ("", "docker = 1", "docker = []", PROFILE.replace(":ro", ":rw"), PROFILE.replace('image = "example/python:1"',
                                                                         'image = "--privileged"'),
                      PROFILE.replace('"/var/lib/app"', '"/src"')):
             with self.subTest(text=text[:30]):
@@ -97,11 +129,11 @@ class DockerEnvironmentTests(unittest.TestCase):
 
     def test_wsl_reaches_windows_paths_through_mnt(self):
         wsl = ["wsl", "-u", "root", "--exec", "docker"]
-        self.assertEqual(host_path(Path("D:/TALOS/repo/sub"), wsl), "/mnt/d/TALOS/repo/sub")
+        self.assertEqual(host_path(Path("D:/example/repo/sub"), wsl), "/mnt/d/example/repo/sub")
         command = run_command({"image": "i", "docker": wsl, "python": "python3", "pythonpath": [],
                                "mounts": [], "tmpfs": []}, Path("C:/x"), 12.7, ["-m", "pytest"])
         self.assertIn("/mnt/c/x:/src:ro", command)
-        self.assertEqual(command[-5:], ["i", "12", "python3", "-m", "pytest"])
+        self.assertEqual(command[-7:], ["i", "-s", "KILL", "12.700", "python3", "-m", "pytest"])
 
 
 if __name__ == "__main__":

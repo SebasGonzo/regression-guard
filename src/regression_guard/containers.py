@@ -40,7 +40,10 @@ def docker_profile(name: str) -> tuple[dict | None, str]:
         return None, f"docker profile {name!r} is not defined (no {path})."
     except (OSError, ValueError, UnicodeError) as exc:
         return None, f"Cannot read docker profiles {path}: {exc}"
-    profile = (data.get("docker") or {}).get(name)
+    profiles = data.get("docker", {})
+    if not isinstance(profiles, dict):
+        return None, f"docker profiles in {path} must be a table."
+    profile = profiles.get(name)
     if not isinstance(profile, dict):
         return None, f"docker profile {name!r} is not defined in {path}."
     unknown = set(profile) - FIELDS
@@ -92,7 +95,8 @@ def run_command(profile: dict, project: Path, seconds: float, argv: list[str]) -
     """docker run for one test command (argv after the interpreter), bounded by `timeout` so
     the container ends by itself even when the client process is killed at the deadline."""
     pythonpath = ":".join(["/src", *profile["pythonpath"]])
-    command = [*profile["docker"], "run", "--rm", "--network", "none", "--read-only",
+    # Inspection and launch are separate: never pull if the local image disappears.
+    command = [*profile["docker"], "run", "--rm", "--pull=never", "--network", "none", "--read-only",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--tmpfs", "/tmp:exec", "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1",
                "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-e", "NO_COLOR=1", "-e", "CI=1",
@@ -102,5 +106,6 @@ def run_command(profile: dict, project: Path, seconds: float, argv: list[str]) -
         command += ["-v", mount]
     for path in profile.get("tmpfs", []):
         command += ["--tmpfs", path]
-    return command + ["--entrypoint", "timeout", profile["image"], str(max(1, int(seconds))),
+    # KILL cannot be ignored by a test; retain subsecond budgets instead of rounding up.
+    return command + ["--entrypoint", "timeout", profile["image"], "-s", "KILL", f"{max(0.001, seconds):.3f}",
                       profile["python"], *argv]
