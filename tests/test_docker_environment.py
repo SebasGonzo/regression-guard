@@ -1,12 +1,14 @@
 """Docker profiles: defined only in the user's profiles file, run in an isolated container."""
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from helpers import Repository
-from regression_guard.containers import ENV, host_path, run_command
+from regression_guard.containers import host_path, run_command
 from regression_guard.engine import inspect
 from regression_guard.process import ProcessResult
 
@@ -31,7 +33,8 @@ class DockerEnvironmentTests(unittest.TestCase):
         self.profiles = tempfile.TemporaryDirectory()
         self.file = Path(self.profiles.name) / "profiles.toml"
         self.file.write_text(PROFILE, encoding="utf-8")
-        patcher = patch.dict(os.environ, {ENV: str(self.file)})
+        # Patch only this fixture's profile source; preserve the native process environment.
+        patcher = patch("regression_guard.containers.profiles_file", return_value=self.file)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -134,6 +137,32 @@ class DockerEnvironmentTests(unittest.TestCase):
                                "mounts": [], "tmpfs": []}, Path("C:/x"), 12.7, ["-m", "pytest"])
         self.assertIn("/mnt/c/x:/src:ro", command)
         self.assertEqual(command[-7:], ["i", "-s", "KILL", "12.700", "python3", "-m", "pytest"])
+
+
+class ProfileFixtureIsolationTests(unittest.TestCase):
+    def test_profile_fixture_preserves_inherited_git_configuration(self):
+        root = Path(__file__).resolve().parents[1]
+        script = """
+import subprocess, sys, tempfile, unittest
+from pathlib import Path
+root = Path.cwd()
+sys.path[:0] = [str(root / 'src'), str(root / 'tests')]
+from test_docker_environment import DockerEnvironmentTests
+result = unittest.TestResult()
+DockerEnvironmentTests('test_wsl_reaches_windows_paths_through_mnt').run(result)
+assert result.wasSuccessful(), (result.errors, result.failures)
+with tempfile.TemporaryDirectory(prefix='rg-profile-cleanup-') as directory:
+    probe = subprocess.run(['git', '-C', directory, 'init', '-q'],
+                           capture_output=True, text=True)
+    assert probe.returncode == 0, probe.stderr
+"""
+        # An explicit child environment preserves the empty value on Windows.
+        # This detects fixture cleanup poisoning later Git calls in the same process.
+        environment = {**os.environ, "GIT_CONFIG_COUNT": "1",
+                       "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": ""}
+        result = subprocess.run([sys.executable, "-c", script], cwd=root, env=environment,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
