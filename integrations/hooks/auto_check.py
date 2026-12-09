@@ -165,8 +165,9 @@ def main() -> int:
         timeout = max(1, min(float(os.environ.get("REGRESSION_GUARD_TIMEOUT", "120")), 150))
     except ValueError:
         timeout = 120
+    # FAST keeps the automatic check inside the hook budget; TARGETED/FULL stay manual (run.py).
     command = [sys.executable, str(SOURCE / "scripts" / "run.py"), "check", "--repo", str(repo),
-               "--mode", "targeted", "--timeout", str(timeout), "--compact"]
+               "--mode", "fast", "--timeout", str(timeout), "--compact"]
     if before["head"] != after["head"]:
         command += ["--base", before["head"]]
     try:
@@ -179,7 +180,11 @@ def main() -> int:
             report = f"Regression Guard: UNKNOWN (runner error {proc.returncode}). {report}"
     except (OSError, subprocess.TimeoutExpired) as exc:
         report = f"Regression Guard: INCOMPLETE ({type(exc).__name__}: {exc})"
-    output(args.agent, report + "\nReport this result to the user. Do not change code automatically to repair a failure. Do not run Regression Guard again for this task.")
+    # Label every hook result FAST: it is not a TARGETED/FULL validation.
+    report = report.replace("Regression Guard: ", "Regression Guard (FAST): ", 1)
+    output(args.agent, report + "\nFAST check of the changed files only; consumers are not covered. "
+           "Before a commit or release, run a manual TARGETED check (run.py check --mode targeted)."
+           "\nReport this result to the user. Do not change code automatically to repair a failure. Do not run Regression Guard again for this task.")
     return 0
 
 

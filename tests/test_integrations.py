@@ -45,7 +45,7 @@ class IntegrationTests(unittest.TestCase):
                     self.assertEqual(self.hook("start", agent, invocationNum=2), {})
                 result = self.hook("stop", agent)
                 message = self.message(result, agent)
-                self.assertIn("Regression Guard: PASS", message)
+                self.assertIn("Regression Guard (FAST): PASS", message)
                 self.assertIn("runner: node:test@.", message)
                 self.assertIn("executed: 1", message)
                 self.assertEqual(self.hook("stop", agent), {})
@@ -54,7 +54,7 @@ class IntegrationTests(unittest.TestCase):
         self.hook("start", "codex")
         self.repo.write(self.source, "export function value(){return 1+0}\n")
         self.repo.commit()
-        self.assertIn("Regression Guard: PASS", self.message(self.hook("stop", "codex"), "codex"))
+        self.assertIn("Regression Guard (FAST): PASS", self.message(self.hook("stop", "codex"), "codex"))
 
     def test_preexisting_node_changes_and_documentation_do_not_trigger(self):
         self.repo.write(self.source, "export function value(){return 1+0}\n")
