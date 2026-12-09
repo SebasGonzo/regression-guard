@@ -119,7 +119,7 @@ Exit codes: 0 PASS, 1 FAIL, 2 INCOMPLETE, 3 UNKNOWN, 4 input/configuration/Git e
 
 The Windows skill installers preserve existing destinations and do not change global settings or enable hooks. Preview with scripts/install_codex.ps1 -WhatIf or scripts/install_claude.ps1 -WhatIf.
 
-Lifecycle hooks keep the baseline, once-per-task claim, configurable 1–150 second budget (default 120), recursion guard and disable controls. Set REGRESSION_GUARD_DISABLE=1 or create ~/.regression-guard.disabled to pause. State lives in the system temporary directory. The baseline decides whether to trigger; the backend then reads the repository's current Git diff, including existing dirty files. Concurrent edits cannot reliably be attributed to a person/editor.
+Lifecycle hooks run a FAST check (reported as "Regression Guard (FAST): …", changed files only, no consumers); run TARGETED or FULL manually with scripts/run.py. They keep the baseline, once-per-task claim, configurable 1–150 second budget (default 120), recursion guard and disable controls. Set REGRESSION_GUARD_DISABLE=1 or create ~/.regression-guard.disabled to pause. State lives in the system temporary directory. The baseline decides whether to trigger; the backend then reads the repository's current Git diff, including existing dirty files. Concurrent edits cannot reliably be attributed to a person/editor.
 
 ## Safety
 

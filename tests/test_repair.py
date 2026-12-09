@@ -161,7 +161,7 @@ class RepairTests(unittest.TestCase):
                 self.repo.write("data/CURRENT", "b.json\n")
                 outcome = subprocess.run([*command, "--phase", "stop"], input=payload, text=True,
                                          env=env, timeout=15, capture_output=True, check=True)
-                self.assertIn("Regression Guard: PASS", outcome.stdout)
+                self.assertIn("Regression Guard (FAST): PASS", outcome.stdout)
                 self.assertIn("mapping 1: data/CURRENT", outcome.stdout)
         result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/run.py"), "check",
                                  "--repo", str(self.repo.path), "--timeout", "8", "--compact"],
